@@ -1,0 +1,146 @@
+#include <iostream>
+#include <vector>
+#include <cstdint>
+#include <png.h>
+
+void read_png_file(const char* file_name, std::vector<uint16_t>& image, unsigned& width, unsigned& height) {
+    FILE *fp = fopen(file_name, "rb");
+    if (!fp) {
+        std::cerr << "Error: Cannot open file " << file_name << std::endl;
+        return;
+    }
+
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+    if (!png) {
+        std::cerr << "Error: Cannot create png read struct" << std::endl;
+        fclose(fp);
+        return;
+    }
+
+    png_infop info = png_create_info_struct(png);
+    if (!info) {
+        std::cerr << "Error: Cannot create png info struct" << std::endl;
+        png_destroy_read_struct(&png, nullptr, nullptr);
+        fclose(fp);
+        return;
+    }
+
+    if (setjmp(png_jmpbuf(png))) {
+        std::cerr << "Error: png jump buffer error" << std::endl;
+        png_destroy_read_struct(&png, &info, nullptr);
+        fclose(fp);
+        return;
+    }
+
+    png_init_io(png, fp);
+    png_read_info(png, info);
+
+    width = png_get_image_width(png, info);
+    height = png_get_image_height(png, info);
+    png_byte color_type = png_get_color_type(png, info);
+    png_byte bit_depth  = png_get_bit_depth(png, info);
+
+    // Vérification : on veut seulement 16 bits grayscale
+    if (color_type != PNG_COLOR_TYPE_GRAY || bit_depth != 16) {
+        std::cerr << "Unsupported PNG format: only 16-bit grayscale supported" << std::endl;
+        png_destroy_read_struct(&png, &info, nullptr);
+        fclose(fp);
+        return;
+    }
+
+    png_read_update_info(png, info);
+
+    // Préparer le vecteur de pixels et tampon temporaire
+    image.resize(width * height);
+    std::vector<png_byte> buffer(height * width * 2); // 2 octets par pixel
+    std::vector<png_bytep> row_pointers(height);
+
+    for (unsigned y = 0; y < height; ++y)
+        row_pointers[y] = buffer.data() + y * width * 2;
+
+    // Lire l'image dans le tampon
+    png_read_image(png, row_pointers.data());
+
+    // Convertir en uint16_t (big-endian)
+    for (unsigned y = 0; y < height; ++y) {
+        png_bytep row = row_pointers[y];
+        for (unsigned x = 0; x < width; ++x) {
+            image[y * width + x] = (static_cast<uint16_t>(row[2*x]) << 8) | row[2*x + 1];
+        }
+    }
+
+    png_destroy_read_struct(&png, &info, nullptr);
+    fclose(fp);
+}
+
+void write_png_file(const char* file_name, const std::vector<uint16_t>& image, unsigned width, unsigned height) {
+    FILE* fp = fopen(file_name, "wb");
+    if (!fp) { 
+        std::cerr << "Cannot open file\n"; 
+        return; 
+    }
+
+    png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+    if (!png) { std::cerr << "Cannot create png write struct\n"; fclose(fp); return; }
+
+    png_infop info = png_create_info_struct(png);
+    if (!info) { std::cerr << "Cannot create png info struct\n"; png_destroy_write_struct(&png, nullptr); fclose(fp); return; }
+
+    if (setjmp(png_jmpbuf(png))) { 
+        std::cerr << "PNG write error\n"; 
+        png_destroy_write_struct(&png, &info); 
+        fclose(fp); 
+        return; 
+    }
+
+    png_init_io(png, fp);
+
+    // Définir IHDR : 16 bits, gris
+    png_set_IHDR(png, info, width, height, 16, PNG_COLOR_TYPE_GRAY,
+                 PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_DEFAULT);
+
+    // Créer buffer de lignes (2 octets par pixel)
+    std::vector<png_byte> buffer(height * width * 2);
+    std::vector<png_bytep> row_pointers(height);
+
+    // Initialiser row_pointers pour qu’il pointe dans le buffer
+    for (unsigned y = 0; y < height; ++y) {
+        row_pointers[y] = buffer.data() + y * width * 2;
+    }
+
+    // Maintenant on peut remplir les pixels
+    for (unsigned y = 0; y < height; ++y) {
+        png_bytep row = row_pointers[y];
+        for (unsigned x = 0; x < width; ++x) {
+            uint16_t val = image[y * width + x];
+            row[x*2]     = (val >> 8) & 0xFF;  // octet de poids fort
+            row[x*2 + 1] = val & 0xFF;         // octet de poids faible
+        }
+    }
+
+    png_set_rows(png, info, row_pointers.data());
+    png_write_png(png, info, PNG_TRANSFORM_IDENTITY, nullptr);
+
+    png_destroy_write_struct(&png, &info);
+    fclose(fp);
+}
+
+int main() {
+    const char* file_name = "degrade.png";  // Nom du fichier PNG à générer
+    unsigned width = 2048, height = 2048;
+    std::vector<uint16_t> image(width * height);
+
+    // Générer un dégradé horizontal
+    for (unsigned y = 0; y < height; ++y) {
+        for (unsigned x = 0; x < width; ++x) {
+            // Valeur de 0 à 65535 en fonction de x
+            image[y * width + x] = static_cast<uint16_t>((x * 65535) / (width - 1));
+        }
+    }
+
+    // Écrire le PNG
+    write_png_file(file_name, image, width, height);
+
+    read_png_file(file_name, image, width, height);
+    return 0;
+}

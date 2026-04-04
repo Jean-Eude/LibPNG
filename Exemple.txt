@@ -1,0 +1,84 @@
+#include <pngdp.hpp>
+
+int main() {
+    // pngdp<uint16_t> img(2048, 2048, PNG_COLOR_TYPE_RGBA); --> image vide
+    // pngdp<uint16_t> img2("test.png", PNG_COLOR_TYPE_RGBA); --> lecture directe
+
+
+    return 0;
+}
+
+int main() {
+    // --- 1) Créer une image vide 2048x2048 RGBA (uint16_t)
+    pngdp<uint16_t> imgEmpty(2048, 2048, PNG_COLOR_TYPE_RGBA);
+
+    // Remplir avec une couleur test (R=65535, G=0, B=65535, A=32768)
+    unsigned channels = (imgEmpty.getPngMode() == PNG_COLOR_TYPE_GRAY || imgEmpty.getPngMode() == PNG_COLOR_TYPE_GRAY_ALPHA) ? 1 : 3;
+    if (imgEmpty.getPngMode() == PNG_COLOR_TYPE_GRAY_ALPHA || imgEmpty.getPngMode() == PNG_COLOR_TYPE_RGBA) channels++;
+    
+    for (unsigned y = 0; y < imgEmpty.getHeight(); y++) {
+        for (unsigned x = 0; x < imgEmpty.getWidth(); x++) {
+            if (channels >= 4) {
+                imgEmpty.setPixel(x, y, 'R', 65535);
+                imgEmpty.setPixel(x, y, 'G', 0);
+                imgEmpty.setPixel(x, y, 'B', 65535);
+                imgEmpty.setPixel(x, y, 'A', 32768);
+            } else if (channels == 3) {
+                imgEmpty.setPixel(x, y, 'R', 65535);
+                imgEmpty.setPixel(x, y, 'G', 0);
+                imgEmpty.setPixel(x, y, 'B', 65535);
+            } else {
+                imgEmpty.setPixel(x, y, 0, 32768); // grayscale
+            }
+        }
+    }
+
+    imgEmpty.writePNG("empty.png");
+    std::cout << "Création d'une image vide terminée.\n";
+
+    // --- 2) Lire un PNG existant (8 ou 16 bits, Gray ou RGBA)
+    pngdp<uint16_t> imgRead("test.png", PNG_COLOR_TYPE_RGBA);
+    if (!imgRead.readPNG()) {
+        std::cerr << "Erreur lecture test.png\n";
+        return 1;
+    }
+    std::cout << "Image lue : " 
+              << imgRead.getWidth() << "x" << imgRead.getHeight()
+              << ", nbBits = " << imgRead.getNbBits() 
+              << ", mode = " << imgRead.getPngMode() << "\n";
+
+    // --- 3) Modifier les pixels : exemple, inverser toutes les couleurs
+    unsigned ch = (imgRead.getPngMode() == PNG_COLOR_TYPE_GRAY || imgRead.getPngMode() == PNG_COLOR_TYPE_GRAY_ALPHA) ? 1 : 3;
+    if (imgRead.getPngMode() == PNG_COLOR_TYPE_GRAY_ALPHA || imgRead.getPngMode() == PNG_COLOR_TYPE_RGBA) ch++;
+
+    for (unsigned y = 0; y < imgRead.getHeight(); y++) {
+        for (unsigned x = 0; x < imgRead.getWidth(); x++) {
+            if (ch >= 4) {
+                imgRead.setPixel(x, y, 'R', imgRead.getNbBits() == 16 ? 65535 - imgRead.getPixel(x, y, 'R') : 255 - imgRead.getPixel(x, y, 'R'));
+                imgRead.setPixel(x, y, 'G', imgRead.getNbBits() == 16 ? 65535 - imgRead.getPixel(x, y, 'G') : 255 - imgRead.getPixel(x, y, 'G'));
+                imgRead.setPixel(x, y, 'B', imgRead.getNbBits() == 16 ? 65535 - imgRead.getPixel(x, y, 'B') : 255 - imgRead.getPixel(x, y, 'B'));
+                imgRead.setPixel(x, y, 'A', imgRead.getPixel(x, y, 'A')); // alpha inchangé
+            } else if (ch == 3) {
+                imgRead.setPixel(x, y, 'R', imgRead.getNbBits() == 16 ? 65535 - imgRead.getPixel(x, y, 'R') : 255 - imgRead.getPixel(x, y, 'R'));
+                imgRead.setPixel(x, y, 'G', imgRead.getNbBits() == 16 ? 65535 - imgRead.getPixel(x, y, 'G') : 255 - imgRead.getPixel(x, y, 'G'));
+                imgRead.setPixel(x, y, 'B', imgRead.getNbBits() == 16 ? 65535 - imgRead.getPixel(x, y, 'B') : 255 - imgRead.getPixel(x, y, 'B'));
+            } else {
+                imgRead.setPixel(x, y, 0, imgRead.getNbBits() == 16 ? 65535 - imgRead.getPixel(x, y, 0) : 255 - imgRead.getPixel(x, y, 0));
+            }
+        }
+    }
+
+    imgRead.writePNG("inverted.png");
+    std::cout << "Image inversée écrite.\n";
+
+    // --- 4) Créer une image RGBA vide mais lecture après
+    pngdp<uint8_t> imgRead8(1024, 1024, PNG_COLOR_TYPE_RGBA);
+    if (!imgRead8.readPNG("test.png")) {
+        std::cerr << "Erreur lecture test.png\n";
+        return 1;
+    }
+    imgRead8.writePNG("read_after_create.png");
+    std::cout << "Lecture après création et écriture terminée.\n";
+
+    return 0;
+}
